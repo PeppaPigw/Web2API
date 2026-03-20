@@ -448,9 +448,9 @@ class ChatHandler:
                     )
 
         # 2. 已打开浏览器里还没有该 type tab，但该组有可用账号，直接建新 tab。
-        open_browser_candidates: list[
-            tuple[int, float, ProxyKey, ProxyGroupConfig]
-        ] = []
+        open_browser_candidates: list[tuple[int, float, ProxyKey, ProxyGroupConfig]] = (
+            []
+        )
         for proxy_key, entry in self._browser_manager.list_browser_entries():
             if type_name in entry.tabs:
                 continue
@@ -618,7 +618,7 @@ class ChatHandler:
             raise ValueError(f"未注册的 type: {type_name}")
 
         raw_messages = _request_messages_as_dicts(req)
-        conv_uuid = parse_conv_uuid_from_messages(raw_messages)
+        conv_uuid = None if (req.web2api and req.web2api.new_session) else parse_conv_uuid_from_messages(raw_messages)
         logger.info("[chat] type=%s parsed conv_uuid=%s", type_name, conv_uuid)
 
         has_tools = bool(req.tools)
@@ -684,6 +684,9 @@ class ChatHandler:
                         timezone=target.group.timezone
                         or getattr(target.proxy_key, "timezone", None)
                         or TIMEZONE,
+                        model=req.model or None,
+                        thinking=req.web2api.thinking if req.web2api else None,
+                        web_search=req.web2api.web_search if req.web2api else None,
                     )
                     if not session_id:
                         raise RuntimeError("插件创建会话失败")
@@ -719,6 +722,12 @@ class ChatHandler:
                         session_id,
                         content,
                         request_id=request_id,
+                        model=req.model or None,
+                        timezone=target.group.timezone
+                        or getattr(target.proxy_key, "timezone", None)
+                        or TIMEZONE,
+                        thinking=req.web2api.thinking if req.web2api else None,
+                        web_search=req.web2api.web_search if req.web2api else None,
                     ),
                 )
                 async for chunk in stream:

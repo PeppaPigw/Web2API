@@ -405,7 +405,7 @@
             <div class="actions"><button type="button" class="btn btn-danger btn-sm">删除</button></div>
           </div>
           <div class="account-row2">
-            <div class="f"><label>auth (JSON)</label><textarea data-k="auth" placeholder='{"sessionKey": "..."}' rows="2">${escapeAttr(
+            <div class="f"><label>auth (JSON)</label><textarea data-k="auth" placeholder='{"sessionKey": "...", "local_storage": {"token": "..."}}' rows="2">${escapeAttr(
               authToStr(acc.auth)
             )}</textarea></div>
           </div>
@@ -528,7 +528,7 @@
               })()}</select></div>
             </div>
             <div class="accounts">
-              <h3>账号列表（name / type / auth JSON，如 claude 用 {"sessionKey": "xxx"}）</h3>
+              <h3>账号列表（name / type / auth JSON；支持 cookies + local_storage + session_storage）</h3>
               <div class="accounts-list"></div>
               ${
                 totalPages > 1

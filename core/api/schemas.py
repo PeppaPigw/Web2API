@@ -25,6 +25,17 @@ class OpenAIMessage(BaseModel):
     model_config = {"extra": "allow"}
 
 
+class Web2APIOptions(BaseModel):
+    """Web2API 扩展选项：统一 provider / thinking / search 控制。"""
+
+    provider: str | None = Field(default=None, description="指定目标平台，如 deepseek")
+    thinking: bool | None = Field(default=None, description="统一深度思考开关")
+    web_search: bool | None = Field(default=None, description="统一联网搜索开关")
+    new_session: bool = Field(default=False, description="是否强制新建远端会话")
+
+    model_config = {"extra": "allow"}
+
+
 class OpenAIChatRequest(BaseModel):
     """OpenAI Chat Completions API 兼容请求体。"""
 
@@ -42,6 +53,10 @@ class OpenAIChatRequest(BaseModel):
     parallel_tool_calls: bool | None = Field(
         default=None,
         description="是否允许单次响应中并行多个 tool_call，false 时仅 0 或 1 个",
+    )
+    web2api: Web2APIOptions | None = Field(
+        default=None,
+        description="Web2API 扩展字段：provider/thinking/web_search/new_session",
     )
 
 

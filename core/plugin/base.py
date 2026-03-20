@@ -17,9 +17,11 @@ from typing import Any, AsyncIterator
 from playwright.async_api import BrowserContext, Page
 
 from core.config.settings import get
-from core.plugin.errors import AccountFrozenError  # noqa: F401  — re-export for backward compat
+from core.plugin.errors import AccountFrozenError  # noqa: F401
 from core.plugin.helpers import (
-    apply_cookie_auth,
+    apply_auth_cookies,
+    apply_storage_auth,
+    build_cookie_auth_entries,
     create_page_for_site,
     stream_completion_via_sse,
 )
@@ -178,15 +180,28 @@ class BaseSitePlugin(AbstractPlugin):
         reload: bool = True,
         **kwargs: Any,
     ) -> None:
-        await apply_cookie_auth(
-            context,
-            page,
-            auth,
-            self.site.cookie_name,
-            self.site.auth_keys,
-            self.site.cookie_domain,
-            reload=reload,
-        )
+        cookies = self.build_auth_cookies(auth)
+        if cookies:
+            await apply_auth_cookies(
+                context,
+                page,
+                cookies,
+                reload=False,
+            )
+        local_storage, session_storage = self.build_auth_storage(auth)
+        await apply_storage_auth(page, local_storage, session_storage)
+        if reload:
+            try:
+                await page.reload(wait_until="domcontentloaded")
+            except Exception as e:
+                err_msg = str(e)
+                if "ERR_ABORTED" in err_msg or "detached" in err_msg.lower():
+                    logger.warning(
+                        "[auth] page.reload 被中止或 frame 已分离，跳过（状态已写入）: %s",
+                        err_msg[:200],
+                    )
+                else:
+                    raise
 
     async def create_conversation(
         self,
@@ -204,8 +219,9 @@ class BaseSitePlugin(AbstractPlugin):
         if conv_id is None:
             return None
         state: dict[str, Any] = {"workspace": workspace}
-        if kwargs.get("timezone") is not None:
-            state["timezone"] = kwargs["timezone"]
+        for key in ("timezone", "model", "thinking", "web_search"):
+            if kwargs.get(key) is not None:
+                state[key] = kwargs[key]
         self.init_session_state(state, workspace)
         self._session_state[conv_id] = state
         logger.info(
@@ -227,6 +243,10 @@ class BaseSitePlugin(AbstractPlugin):
         state = self._session_state.get(session_id)
         if not state:
             raise RuntimeError(f"未知会话 ID: {session_id}")
+
+        for key in ("model", "timezone", "thinking", "web_search"):
+            if kwargs.get(key) is not None:
+                state[key] = kwargs[key]
 
         url = self.build_completion_url(session_id, state)
         body = self.build_completion_body(message, session_id, state)
@@ -317,6 +337,36 @@ class BaseSitePlugin(AbstractPlugin):
         workspace: dict[str, Any],
     ) -> None:
         """会话创建后初始化额外 state 字段，默认空。"""
+
+    def build_auth_cookies(self, auth: dict[str, Any]) -> list[dict[str, Any]]:
+        return build_cookie_auth_entries(
+            auth,
+            self.site.cookie_name,
+            self.site.auth_keys,
+            self.site.cookie_domain,
+        )
+
+    def build_auth_storage(
+        self,
+        auth: dict[str, Any],
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        local_storage = auth.get("local_storage")
+        session_storage = auth.get("session_storage")
+        return (
+            local_storage if isinstance(local_storage, dict) else None,
+            session_storage if isinstance(session_storage, dict) else None,
+        )
+
+    def model_catalog(self) -> list[dict[str, Any]]:
+        mapping = self.model_mapping() or {}
+        return [
+            {
+                "id": model_id,
+                "provider_model_id": provider_model_id,
+                "capabilities": {},
+            }
+            for model_id, provider_model_id in mapping.items()
+        ]
 
     def update_session_state(
         self,

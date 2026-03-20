@@ -143,45 +143,36 @@ class BrowserManager:
         if entry is not None:
             entry.last_used_at = time.time()
 
-    def _launch_process(
+    def _build_launch_args(
         self,
         proxy_key: ProxyKey,
-        proxy_pass: str,
+        *,
         port: int,
-    ) -> subprocess.Popen[Any]:
-        """启动 Chromium 进程（代理 + 扩展），使用指定 port。"""
-        from proxy_extension_builder import generate_proxy_auth_extension
-
-        extension_path = generate_proxy_auth_extension(
-            proxy_user=proxy_key.proxy_user,
-            proxy_pass=proxy_pass,
-            fingerprint_id=proxy_key.fingerprint_id,
-        )
-        if not Path(extension_path).is_dir():
-            raise RuntimeError(f"扩展目录不存在: {extension_path}")
-
+        extension_path: Path | None,
+    ) -> list[str]:
         udd = user_data_dir(proxy_key.fingerprint_id)
-        udd.mkdir(parents=True, exist_ok=True)
-
-        if not Path(self._chromium_bin).exists():
-            raise RuntimeError(f"Chromium 不存在: {self._chromium_bin}")
-
         args = [
             self._chromium_bin,
             f"--remote-debugging-port={port}",
-            f"--load-extension={extension_path}",
             f"--fingerprint={proxy_key.fingerprint_id}",
             "--fingerprint-platform=windows",
             "--fingerprint-brand=Edge",
             f"--user-data-dir={udd}",
             f"--timezone={proxy_key.timezone or TIMEZONE}",
-            f"--proxy-server=http://{proxy_key.proxy_host}",
-            "--force-webrtc-ip-handling-policy",
-            "--webrtc-ip-handling-policy=disable_non_proxied_udp",
-            "--disable-features=AsyncDNS",
             "--no-first-run",
             "--no-default-browser-check",
         ]
+        if extension_path is not None:
+            args.append(f"--load-extension={extension_path}")
+        if proxy_key.proxy_host:
+            args.extend(
+                [
+                    f"--proxy-server=http://{proxy_key.proxy_host}",
+                    "--force-webrtc-ip-handling-policy",
+                    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+                    "--disable-features=AsyncDNS",
+                ]
+            )
         if self._headless:
             args.extend(
                 [
@@ -190,6 +181,38 @@ class BrowserManager:
                     "--window-size=1920,1080",
                 ]
             )
+        return args
+
+    def _launch_process(
+        self,
+        proxy_key: ProxyKey,
+        proxy_pass: str,
+        port: int,
+    ) -> subprocess.Popen[Any]:
+        """启动 Chromium 进程（代理 + 扩展），使用指定 port。"""
+        extension_path: Path | None = None
+        if proxy_key.proxy_host:
+            from proxy_extension_builder import generate_proxy_auth_extension
+
+            extension_path = generate_proxy_auth_extension(
+                proxy_user=proxy_key.proxy_user,
+                proxy_pass=proxy_pass,
+                fingerprint_id=proxy_key.fingerprint_id,
+            )
+            if not Path(extension_path).is_dir():
+                raise RuntimeError(f"扩展目录不存在: {extension_path}")
+
+        udd = user_data_dir(proxy_key.fingerprint_id)
+        udd.mkdir(parents=True, exist_ok=True)
+
+        if not Path(self._chromium_bin).exists():
+            raise RuntimeError(f"Chromium 不存在: {self._chromium_bin}")
+
+        args = self._build_launch_args(
+            proxy_key,
+            port=port,
+            extension_path=extension_path,
+        )
         env = os.environ.copy()
         env["NODE_OPTIONS"] = (
             env.get("NODE_OPTIONS") or ""
@@ -455,7 +478,9 @@ class BrowserManager:
         except Exception:
             pass
         entry.last_used_at = time.time()
-        logger.info("[tab] closed proxy=%s type=%s", proxy_key.fingerprint_id, type_name)
+        logger.info(
+            "[tab] closed proxy=%s type=%s", proxy_key.fingerprint_id, type_name
+        )
         return ClosedTabInfo(
             proxy_key=proxy_key,
             type_name=type_name,

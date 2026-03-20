@@ -1,45 +1,57 @@
-# Python-generated files
+# Python bytecode and build artifacts
 __pycache__/
-*.py[oc]
+*.py[cod]
+*.pyd
+*.so
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
 
 # Virtual environments
-.venv
+.venv/
+venv/
+env/
+ENV/
+__pypackages__/
 
-# Local env (secrets)
+# Local environment and secrets
 .env
+.env.*
+*.local
 
-# Debug output (runtime)
+# Runtime data and debug output
 debug/
+*.log
+*.pid
+db.sqlite3
+*.sqlite3-journal
+proxy-auth-extension/
+playwright-report/
+test-results/
+docs/plans/
 
-# macOS
+# OS and editor files
 .DS_Store
-
-# IDE & editor configs
+Thumbs.db
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# Test & coverage
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Type checking / linters
-.mypy_cache/
-.ruff_cache/
-
-# Cursor / editor state
 .cursor/
 
-start.sh
-start_mock.sh
-start_cf.sh
-
-proxy-auth-extension/
-
-db.sqlite3
+# Test, coverage, and tool caches
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.hypothesis/
+.tox/
+.nox/
+.cache/

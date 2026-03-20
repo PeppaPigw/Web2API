@@ -76,7 +76,9 @@ def create_config_router() -> APIRouter:
         # 立即生效：重新加载池并替换 chat_handler
         try:
             groups = repo.load_groups()
-            handler: ChatHandler | None = getattr(request.app.state, "chat_handler", None)
+            handler: ChatHandler | None = getattr(
+                request.app.state, "chat_handler", None
+            )
             if handler is None:
                 raise RuntimeError("chat_handler 未初始化")
             await handler.refresh_configuration(groups, config_repo=repo)

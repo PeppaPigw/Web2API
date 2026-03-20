@@ -17,10 +17,24 @@ ParseSseEvent = Callable[[str], tuple[list[str], str | None, str | None]]
 
 logger = logging.getLogger(__name__)
 
+PAGE_APPLY_STORAGE_JS = """
+({ localStorageItems, sessionStorageItems }) => {
+  const applyEntries = (storage, entries) => {
+    if (!entries || typeof entries !== 'object') return;
+    for (const [key, value] of Object.entries(entries)) {
+      storage.setItem(key, String(value));
+    }
+  };
+  applyEntries(window.localStorage, localStorageItems);
+  applyEntries(window.sessionStorage, sessionStorageItems);
+  return true;
+}
+"""
+
 # 在页面内 POST 请求并流式回传：成功时逐块发送响应体，失败时发送 __error__: 前缀 + 信息，最后发送 __done__
 # bindingName 按请求唯一，同一 page 多并发时互不串数据
 PAGE_FETCH_STREAM_JS = """
-async ({ url, body, bindingName }) => {
+async ({ url, body, bindingName, headers }) => {
   const send = globalThis[bindingName];
   const done = "__done__";
   const errPrefix = "__error__:";
@@ -30,7 +44,7 @@ async ({ url, body, bindingName }) => {
     const resp = await fetch(url, {
       method: "POST",
       body: body,
-      headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
+      headers: { "Content-Type": "application/json", "Accept": "text/event-stream", ...(headers || {}) },
       credentials: "include",
       signal: ctrl.signal
     });
@@ -64,6 +78,96 @@ async ({ url, body, bindingName }) => {
   await send(done);
 }
 """
+
+
+def _cookie_value_from_auth(auth: dict[str, Any], auth_keys: list[str]) -> str:
+    value = None
+    for key in auth_keys:
+        raw_value = auth.get(key)
+        if raw_value is not None and raw_value != "":
+            value = str(raw_value).strip()
+            if value:
+                break
+    if not value:
+        raise ValueError(f"auth 需包含以下其一且非空: {auth_keys}")
+    return value
+
+
+def build_cookie_auth_entry(
+    name: str,
+    value: str,
+    domain: str,
+    *,
+    path: str = "/",
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "value": value,
+        "domain": domain,
+        "path": path,
+        "secure": True,
+        "httpOnly": True,
+    }
+
+
+def build_cookie_auth_entries(
+    auth: dict[str, Any],
+    cookie_name: str,
+    auth_keys: list[str],
+    domain: str,
+    *,
+    path: str = "/",
+) -> list[dict[str, Any]]:
+    value = _cookie_value_from_auth(auth, auth_keys)
+    return [build_cookie_auth_entry(cookie_name, value, domain, path=path)]
+
+
+async def apply_auth_cookies(
+    context: BrowserContext,
+    page: Page,
+    cookies: list[dict[str, Any]],
+    *,
+    reload: bool = True,
+) -> None:
+    if not cookies:
+        raise ValueError("auth cookies 不能为空")
+    logger.info(
+        "[auth] context.add_cookies count=%s reload=%s page.url=%s",
+        len(cookies),
+        reload,
+        page.url,
+    )
+    await context.add_cookies(cookies)
+    if reload:
+        try:
+            await page.reload(wait_until="domcontentloaded")
+        except Exception as e:
+            err_msg = str(e)
+            if "ERR_ABORTED" in err_msg or "detached" in err_msg.lower():
+                logger.warning(
+                    "[auth] page.reload 被中止或 frame 已分离，跳过（cookie 已写入 context）: %s",
+                    err_msg[:200],
+                )
+            else:
+                raise
+
+
+async def apply_storage_auth(
+    page: Page,
+    local_storage: dict[str, Any] | None,
+    session_storage: dict[str, Any] | None,
+) -> None:
+    local_items = local_storage if isinstance(local_storage, dict) else {}
+    session_items = session_storage if isinstance(session_storage, dict) else {}
+    if not local_items and not session_items:
+        return
+    await page.evaluate(
+        PAGE_APPLY_STORAGE_JS,
+        {
+            "localStorageItems": local_items,
+            "sessionStorageItems": session_items,
+        },
+    )
 
 
 async def ensure_page_for_site(
@@ -116,46 +220,14 @@ async def apply_cookie_auth(
     接入方只需提供 cookie 名、auth 里的 key 列表、域名。
     仅写 cookie 不 reload 时，同 context 内的 fetch() 仍会带上 cookie；reload 仅在需要页面文档同步登录态时用。
     """
-    value = None
-    for k in auth_keys:
-        v = auth.get(k)
-        if v is not None and v != "":
-            value = str(v).strip()
-            if value:
-                break
-    if not value:
-        raise ValueError(f"auth 需包含以下其一且非空: {auth_keys}")
-    logger.info(
-        "[auth] context.add_cookies domain=%s name=%s reload=%s page.url=%s",
-        domain,
+    cookies = build_cookie_auth_entries(
+        auth,
         cookie_name,
-        reload,
-        page.url,
+        auth_keys,
+        domain,
+        path=path,
     )
-    await context.add_cookies(
-        [
-            {
-                "name": cookie_name,
-                "value": value,
-                "domain": domain,
-                "path": path,
-                "secure": True,
-                "httpOnly": True,
-            }
-        ]
-    )
-    if reload:
-        try:
-            await page.reload(wait_until="domcontentloaded")
-        except Exception as e:
-            err_msg = str(e)
-            if "ERR_ABORTED" in err_msg or "detached" in err_msg.lower():
-                logger.warning(
-                    "[auth] page.reload 被中止或 frame 已分离，跳过（cookie 已写入 context）: %s",
-                    err_msg[:200],
-                )
-            else:
-                raise
+    await apply_auth_cookies(context, page, cookies, reload=reload)
 
 
 async def stream_raw_via_page_fetch(
@@ -171,6 +243,7 @@ async def stream_raw_via_page_fetch(
     error_state: dict[str, bool] | None = None,
     fetch_timeout: int = 90,
     read_timeout: float = 130.0,
+    extra_headers: dict[str, str] | None = None,
 ) -> AsyncIterator[str]:
     """
     在浏览器内对 url 发起 POST body，流式回传原始字符串块（含 SSE 等）。
@@ -204,7 +277,7 @@ async def stream_raw_via_page_fetch(
         async def run_fetch() -> None:
             await page.evaluate(
                 PAGE_FETCH_STREAM_JS,
-                {"url": url, "body": body, "bindingName": BINDING_NAME},
+                {"url": url, "body": body, "bindingName": BINDING_NAME, "headers": extra_headers or {}},
             )
 
         fetch_task = asyncio.create_task(run_fetch())
@@ -242,7 +315,9 @@ async def stream_raw_via_page_fetch(
                             msg,
                         )
                         continue
-                    logger.warning("[fetch] __error__ from page before terminal event: %s", msg)
+                    logger.warning(
+                        "[fetch] __error__ from page before terminal event: %s", msg
+                    )
                     raise RuntimeError(msg)
                     continue
                 yield chunk
@@ -274,9 +349,9 @@ def parse_sse_to_events(buffer: str, chunk: str) -> tuple[str, list[str]]:
     payloads: list[str] = []
     for line in lines[:-1]:
         line = line.strip()
-        if not line.startswith("data: "):
+        if not line.startswith('data:'):
             continue
-        payload = line[6:].strip()
+        payload = line[5:].strip()
         if payload == "[DONE]" or not payload:
             continue
         payloads.append(payload)
@@ -295,6 +370,7 @@ async def stream_completion_via_sse(
     on_http_error: Callable,
     is_terminal_event: Callable[[str], bool] | None = None,
     collect_message_id: list[str] | None = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> AsyncIterator[str]:
     """
     在浏览器内 POST 拿到流，按 SSE 行拆成 data 事件，用 parse_event(payload) 解析每条；
@@ -312,6 +388,7 @@ async def stream_completion_via_sse(
         chat_page_url=chat_page_url,
         on_http_error=on_http_error,
         error_state=stream_state,
+        extra_headers=extra_headers,
     ):
         buffer, payloads = parse_sse_to_events(buffer, chunk)
         for payload in payloads:

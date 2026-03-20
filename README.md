@@ -103,7 +103,7 @@ xvfb-run -a -s "-screen 0 1920x1080x24" ./start.sh
 
 ### 3. 检查 `config.yaml`
 
-项目根目录有一个 [config.yaml](/Users/caiwu/code/CDPDemo/config.yaml)，它主要控制：
+项目根目录有一个 [config.yaml](config.yaml)，它主要控制：
 
 - 服务端口
 - 浏览器可执行文件路径
@@ -224,6 +224,23 @@ curl -s "http://127.0.0.1:9000/claude/v1/chat/completions" \
 - `config.yaml` 管程序怎么跑
 - `db.sqlite3` 管你有哪些代理和账号
 
+### 登录态长期保存与更便捷的登录
+
+- 浏览器登录态会跟随 `fingerprint_id` 对应的 `user-data-dir` 持久化，默认目录是 `~/fp-data/<fingerprint_id>`。
+- 只要继续使用同一个 `fingerprint_id`，很多站点不需要每次重新登录。
+- `auth` 除了单个 cookie，也支持保存更完整的状态，例如：
+
+```json
+{
+  "token": "...",
+  "cookies": [{"name": "token", "value": "...", "domain": "chat.z.ai", "path": "/"}],
+  "local_storage": {"token": "..."},
+  "session_storage": {}
+}
+```
+
+- 对依赖 `localStorage` / `sessionStorage` 的站点（如部分 Kimi / GLM 场景），推荐把对应 token 一起保存到 `auth`，这样服务重启后也能自动恢复。
+
 ## 如果你写的是自己的客户端，请注意
 
 项目会把会话 ID 以**不可见字符**的形式附在 assistant 回复末尾。
@@ -234,6 +251,49 @@ curl -s "http://127.0.0.1:9000/claude/v1/chat/completions" \
 - 如果你自己保存聊天记录，不要把 assistant 文本里的零宽字符清洗掉
 
 否则下一轮请求时，服务端可能没法继续复用会话。
+
+## 统一入口
+
+除了原有的 `/{type}/v1/...`，现在还支持统一入口：
+
+- `GET /v1/models`
+- `POST /v1/chat/completions`
+
+统一入口的 `model` 使用前缀形式：
+
+```text
+glm:glm-5
+deepseek:deepseek-reasoner
+kimi:kimi-thinking
+longcat:longcat-reasoner
+yuanbao:hunyuan
+```
+
+如果你还想显式控制能力开关，可以传 `web2api`：
+
+```json
+{
+  "model": "glm:glm-5",
+  "messages": [{"role": "user", "content": "你好"}],
+  "web2api": {
+    "thinking": true,
+    "web_search": false,
+    "new_session": false
+  }
+}
+```
+
+## 长稳测试
+
+仓库内置了一个简单的 soak-test 脚本：`scripts/soak_test.py`
+
+示例：
+
+```bash
+python scripts/soak_test.py   --url http://127.0.0.1:9000/v1/chat/completions   --model glm:glm-5   --message "health-check"   --duration-seconds 18000   --interval-seconds 30
+```
+
+如果要测带鉴权的统一入口，可以加多个 `--header`。
 
 ## FAQ
 
@@ -278,7 +338,7 @@ curl -s "http://127.0.0.1:9000/claude/v1/chat/completions" \
 
 如果你接入的是**检测不严格**的平台，也可以考虑增加或开启 `headless` 模式，来减少窗口干扰和图形环境依赖。
 
-对应配置在 [config.yaml](/Users/caiwu/code/CDPDemo/config.yaml)：
+对应配置在 [config.yaml](config.yaml)：
 
 ```yaml
 browser:
@@ -340,7 +400,7 @@ curl -N "http://127.0.0.1:9000/claude/v1/chat/completions" \
 uv run python main_mock.py
 ```
 
-然后把 [config.yaml](/Users/caiwu/code/CDPDemo/config.yaml) 里的这两项改成 mock 地址：
+然后把 [config.yaml](config.yaml) 里的这两项改成 mock 地址：
 
 ```yaml
 claude:
@@ -362,23 +422,23 @@ claude:
 
 你不需要一开始就看懂全部代码，先知道这些入口就够了：
 
-- [main.py](/Users/caiwu/code/CDPDemo/main.py)
+- [main.py](main.py)
   主服务入口
-- [main_mock.py](/Users/caiwu/code/CDPDemo/main_mock.py)
+- [main_mock.py](main_mock.py)
   mock 服务入口
-- [core/app.py](/Users/caiwu/code/CDPDemo/core/app.py)
+- [core/app.py](core/app.py)
   应用组装
-- [core/api/](/Users/caiwu/code/CDPDemo/core/api)
+- [core/api/](core/api)
   OpenAI 兼容接口
-- [core/plugin/](/Users/caiwu/code/CDPDemo/core/plugin)
+- [core/plugin/](core/plugin)
   各种站点插件
-- [core/runtime/](/Users/caiwu/code/CDPDemo/core/runtime)
+- [core/runtime/](core/runtime)
   浏览器、tab、会话调度
 
 如果你想看更底层的设计，再去读：
 
-- [docs/architecture.md](/Users/caiwu/code/CDPDemo/docs/architecture.md)
-- [docs/page-pool-scheme.md](/Users/caiwu/code/CDPDemo/docs/page-pool-scheme.md)
+- [docs/architecture.md](docs/architecture.md)
+- [docs/page-pool-scheme.md](docs/page-pool-scheme.md)
 
 ## 开发检查
 

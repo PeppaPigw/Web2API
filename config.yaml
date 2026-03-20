@@ -1,11 +1,11 @@
 server:
-  port: 9000
+  port: 9010
 
 browser:
   # 指纹浏览器（fingerprint-chromium）可执行文件路径
   # 留空则使用默认值：macOS /Applications/Chromium.app/Contents/MacOS/Chromium
   # Linux 示例：/usr/bin/chromium 或 /opt/fingerprint-chromium/chrome
-  chromium_bin: '/Applications/Chromium.app/Contents/MacOS/Chromium'
+  chromium_bin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
   # 是否启用无头模式（headless）
   # 默认 false。优先推荐 Linux + Xvfb，这样仍然是“有界面浏览器”，兼容性更稳。
@@ -47,3 +47,28 @@ claude:
 
 mock:
   port: 8002
+
+# 新增站点配置（生产环境留空使用默认值；调试时可指向 mock）
+deepseek:
+  start_url: ''
+  api_base: ''
+
+yuanbao:
+  start_url: ''
+  api_base: ''
+
+kimi:
+  start_url: ''
+  api_base: ''
+
+minimax:
+  start_url: ''
+  api_base: ''
+
+glm:
+  start_url: ''
+  api_base: ''
+
+longcat:
+  start_url: ''
+  api_base: ''

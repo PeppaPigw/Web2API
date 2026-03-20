@@ -26,9 +26,9 @@ class AccountPool:
     def __init__(self, groups: list[ProxyGroupConfig]) -> None:
         self._groups = list(groups)
         self._indices: dict[str, int] = {}  # type -> 全局轮询下标
-        self._group_type_indices: dict[
-            tuple[str, str], int
-        ] = {}  # (fingerprint_id, type) -> 组内轮询下标
+        self._group_type_indices: dict[tuple[str, str], int] = (
+            {}
+        )  # (fingerprint_id, type) -> 组内轮询下标
 
     @classmethod
     def from_groups(cls, groups: list[ProxyGroupConfig]) -> "AccountPool":
